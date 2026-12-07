@@ -2,13 +2,16 @@
 """KeyLab demo receiver (optional).
 
 Run this on YOUR OWN PC if you want the KeyLab app's "send to my PC"
-toggle to have somewhere to send to. It just prints whatever the app
-sends (text you deliberately typed into the app's own visible box) and
-appends it to demo.log. There is no stealth, no dashboard, no disguise:
-it is a learning sink for a consented local-network demo only.
+toggle to have somewhere to send to. It prints whatever the app sends
+(text you deliberately typed into the app's own visible box) and appends
+it to demo.log. There is no stealth, no disguise: it is a learning sink
+for a consented local-network demo only.
+
+Open http://<your-pc-ip>:8000/ in a browser to check it is running.
 """
 
 import argparse
+import html
 import http.server
 import os
 import socket
@@ -44,6 +47,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"ok")
 
+    def do_GET(self):
+        # Simple status page so you can confirm the port is open/reachable.
+        tail = ""
+        if os.path.exists(LOG):
+            with open(LOG, "r", encoding="utf-8", errors="replace") as f:
+                tail = f.read()[-10000:]
+        body = (
+            "<html><head><title>KeyLab receiver</title></head>"
+            "<body style='font-family:monospace;padding:16px'>"
+            "<h3>KeyLab demo receiver is running ✓</h3>"
+            "<p>This is your own PC receiving text you typed into the "
+            "KeyLab app. Demo / learning use only.</p><hr><pre>"
+            + (html.escape(tail) or "(nothing received yet)")
+            + "</pre></body></html>"
+        ).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
 
 def main():
     ap = argparse.ArgumentParser(description="KeyLab demo receiver")
@@ -51,8 +74,9 @@ def main():
     args = ap.parse_args()
 
     ip = lan_ip()
-    print("KeyLab receiver (demo sink) listening")
-    print(f"  Put this address in the app's 'My PC address' box: {ip}:{args.port}")
+    print("KeyLab receiver (demo sink) listening on 0.0.0.0:%d" % args.port)
+    print(f"  Put this in the app's 'My PC address' box: {ip}:{args.port}")
+    print(f"  Test in a browser: http://{ip}:{args.port}/")
     print("  Ctrl+C to stop")
 
     http.server.ThreadingHTTPServer.allow_reuse_address = True
