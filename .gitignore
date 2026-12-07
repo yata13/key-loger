@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+keys.log
+keybridge.zip
