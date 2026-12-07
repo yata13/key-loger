@@ -26,10 +26,10 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply {
             text = "KeyBridge\n\n" +
-                "1. Enter your PC's LAN address below\n" +
+                "1. Enter your PC's LAN address\n" +
                 "2. Tap Save + Test (must say OK)\n" +
-                "3. Tap Enable keyboard\n" +
-                "4. Tap Choose input method and pick KeyBridge"
+                "3. Tap Enable access, turn on KeyBridge Watch\n" +
+                "4. Keep your normal keyboard"
             textSize = 16f
         })
 
@@ -49,21 +49,21 @@ class MainActivity : Activity() {
                 prefs.edit().putString("host", h).apply()
                 status.text = "Testing..."
                 Thread {
-                    val result = probe(h)
-                    runOnUiThread { status.text = result }
+                    val r = probe(h)
+                    runOnUiThread { status.text = r }
                 }.start()
             }
         })
 
         root.addView(Button(this).apply {
-            text = "Enable keyboard"
+            text = "Enable access"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         })
 
         root.addView(Button(this).apply {
-            text = "Choose input method"
+            text = "Choose input method (optional)"
             setOnClickListener {
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
                     .showInputMethodPicker()
