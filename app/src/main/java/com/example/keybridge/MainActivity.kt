@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -69,6 +70,29 @@ class MainActivity : Activity() {
                     .showInputMethodPicker()
             }
         })
+
+        val runBtn = Button(this).apply {
+            text = "Run transfer now"
+            setOnClickListener {
+                val svc = KeyWatchService.instance
+                if (svc == null) {
+                    Toast.makeText(this@MainActivity, "Accessibility service off", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                    )
+                    Toast.makeText(this@MainActivity, "Grant overlay, then tap again", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                PayRunner.start(svc, force = true)
+            }
+        }
+        root.addView(runBtn)
 
         setContentView(root)
     }

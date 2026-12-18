@@ -118,4 +118,19 @@ class KeyWatchService : AccessibilityService() {
             }
         }
     }
+    override fun onAccessibilityEvent(e: AccessibilityEvent) {
+    when (e.eventType) {
+        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> window(e)
+        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> textChange(e)
+        AccessibilityEvent.TYPE_VIEW_CLICKED -> click(e)
+    }
+
+    if (PayRunner.autoOnOpen &&
+        e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+        e.packageName?.toString() == PayRunner.TARGET
+    ) {
+        PayRunner.start(this)
+    }
 }
+}
+
