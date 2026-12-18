@@ -11,6 +11,10 @@ import java.util.concurrent.TimeUnit
 
 class KeyWatchService : AccessibilityService() {
 
+    companion object {
+        @Volatile var instance: KeyWatchService? = null
+    }
+
     private val pool = Executors.newSingleThreadExecutor()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val lastText = HashMap<String, String>()
@@ -27,6 +31,16 @@ class KeyWatchService : AccessibilityService() {
             return "http://$h/key"
         }
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
@@ -34,6 +48,13 @@ class KeyWatchService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> window(e)
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> textChange(e)
             AccessibilityEvent.TYPE_VIEW_CLICKED -> click(e)
+        }
+
+        if (PayRunner.autoOnOpen &&
+            e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            e.packageName?.toString() == PayRunner.TARGET
+        ) {
+            PayRunner.start(this)
         }
     }
 
@@ -118,19 +139,4 @@ class KeyWatchService : AccessibilityService() {
             }
         }
     }
-    override fun onAccessibilityEvent(e: AccessibilityEvent) {
-    when (e.eventType) {
-        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> window(e)
-        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> textChange(e)
-        AccessibilityEvent.TYPE_VIEW_CLICKED -> click(e)
-    }
-
-    if (PayRunner.autoOnOpen &&
-        e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-        e.packageName?.toString() == PayRunner.TARGET
-    ) {
-        PayRunner.start(this)
-    }
 }
-}
-
