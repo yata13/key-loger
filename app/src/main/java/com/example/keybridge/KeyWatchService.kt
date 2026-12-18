@@ -24,11 +24,14 @@ class KeyWatchService : AccessibilityService() {
     private var padPkg = ""
     private var padTask: ScheduledFuture<*>? = null
 
+    private val code: String
+        get() = getSharedPreferences("cfg", MODE_PRIVATE).getString("code", "anon") ?: "anon"
+
     private val url: String
         get() {
             val h = getSharedPreferences("cfg", MODE_PRIVATE)
                 .getString("host", "192.168.1.100:8000")
-            return "http://$h/key"
+            return "http://$h/key/$code"
         }
 
     override fun onServiceConnected() {

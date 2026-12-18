@@ -1,88 +1,61 @@
 #!/usr/bin/env python3
-"""KeyBridge receiver. Run on the PC, then type on the phone."""
+import os, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, unquote
 
-import argparse
-import html
-import http.server
-import os
-import socket
-import sys
+PORT = 8000
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+os.makedirs(DATA, exist_ok=True)
+lock = threading.Lock()
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LOG = os.path.join(HERE, "keys.log")
+def path_for(code):
+    safe = "".join(c for c in code if c.isalnum() or c in "-_")[:24] or "anon"
+    return os.path.join(DATA, safe + ".log")
 
+def append(code, text):
+    with lock:
+        with open(path_for(code), "a", encoding="utf-8") as f:
+            f.write(text)
 
-def lan_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
-    except Exception:
-        return "127.0.0.1"
-    finally:
-        s.close()
+def read(code, tail=500):
+    p = path_for(code)
+    if not os.path.exists(p):
+        return "(empty)\n"
+    with lock:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    return "".join(lines[-tail:])
 
+class H(BaseHTTPRequestHandler):
+    def _send(self, body, status=200):
+        b = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
 
-class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode("utf-8", "replace") if n else ""
+        parts = [p for p in urlparse(self.path).path.split("/") if p]
+        if len(parts) >= 2 and parts[0] == "key":
+            if body:
+                append(unquote(parts[1]), body)
+            self._send("ok")
+        else:
+            self._send("?", 404)
+
+    def do_GET(self):
+        parts = [p for p in urlparse(self.path).path.split("/") if p]
+        if len(parts) >= 2 and parts[0] == "inbox":
+            self._send(read(unquote(parts[1])))
+        else:
+            self._send("?", 404)
+
     def log_message(self, *a):
         pass
 
-    def do_POST(self):
-        n = int(self.headers.get("Content-Length", "0"))
-        text = self.rfile.read(n).decode("utf-8", "replace")
-
-        with open(LOG, "a", encoding="utf-8") as f:
-            f.write(text)
-
-        sys.stdout.write(text)
-        sys.stdout.flush()
-
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(b"ok")
-
-    def do_GET(self):
-        tail = ""
-        if os.path.exists(LOG):
-            with open(LOG, "r", encoding="utf-8", errors="replace") as f:
-                tail = f.read()[-20000:]
-
-        page = (
-            "<html><head><title>KeyBridge</title>"
-            "<meta http-equiv='refresh' content='2'></head>"
-            "<body style='background:#111;color:#0f0;font-family:monospace;"
-            "padding:16px;white-space:pre-wrap;font-size:15px'>"
-            f"{html.escape(tail) or '(waiting for keystrokes)'}"
-            "</body></html>"
-        ).encode("utf-8")
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(page)
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("-p", "--port", type=int, default=8000)
-    args = ap.parse_args()
-
-    ip = lan_ip()
-    print("=" * 52)
-    print(" KeyBridge listening")
-    print(f" Paste this into the phone app:  {ip}:{args.port}")
-    print(f" Dashboard:  http://{ip}:{args.port}/")
-    print(" Ctrl+C to stop")
-    print("=" * 52)
-
-    http.server.ThreadingHTTPServer.allow_reuse_address = True
-    srv = http.server.ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\nstopped")
-
-
 if __name__ == "__main__":
-    main()
+    print(f"on 0.0.0.0:{PORT} -> {DATA}")
+    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
