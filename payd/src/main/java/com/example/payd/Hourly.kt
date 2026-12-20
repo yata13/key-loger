@@ -37,6 +37,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        Hourly.start(ctx)
+        val pin = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            .getString("pin", "") ?: ""
+        if (pin.isNotEmpty()) Hourly.start(ctx)
     }
 }

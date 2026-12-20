@@ -11,18 +11,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.net.HttpURLConnection
-import java.net.URL
 
 class MainActivity : Activity() {
 
     private lateinit var prefs: android.content.SharedPreferences
-    private lateinit var host: EditText
-    private lateinit var status: TextView
-    private lateinit var inbox: TextView
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -34,59 +28,62 @@ class MainActivity : Activity() {
             setPadding(48, 48, 48, 48)
         }
 
-        root.addView(TextView(this).apply {
-            text = "Your code"
-            textSize = 14f
-        })
-
+        root.addView(TextView(this).apply { text = "Your code"; textSize = 14f })
         root.addView(TextView(this).apply {
             text = code
             textSize = 40f
             typeface = Typeface.MONOSPACE
-            setPadding(0, 8, 0, 8)
             setTextIsSelectable(true)
         })
 
         root.addView(TextView(this).apply {
-            text = "1. Server address\n2. Save + Test (must say OK)\n" +
-                "3. Enable access -> KeyBridge Watch\n4. Enter your code in the inbox below"
+            text = "1. Bot token\n2. Chat id\n3. SAVE\n4. Enable access\n5. Set as keyboard"
             textSize = 14f
         })
 
-        host = EditText(this).apply {
-            hint = "192.168.1.100:8000"
-            setText(prefs.getString("host", ""))
+        val token = EditText(this).apply {
+            hint = "bot token"
+            setText(prefs.getString("tg_token", ""))
         }
-        root.addView(host)
+        root.addView(token)
 
-        status = TextView(this).apply { setPadding(0, 16, 0, 16) }
-        root.addView(status)
+        val chat = EditText(this).apply {
+            hint = "chat id"
+            setText(prefs.getString("tg_chat", ""))
+        }
+        root.addView(chat)
 
         root.addView(Button(this).apply {
-            text = "Save + Test"
+            text = "SAVE"
             setOnClickListener {
-                val h = host.text.toString().trim()
-                prefs.edit().putString("host", h).apply()
-                status.text = "Testing..."
-                Thread {
-                    val r = probe(h, code)
-                    runOnUiThread { status.text = r }
-                }.start()
+                prefs.edit()
+                    .putString("tg_token", token.text.toString().trim())
+                    .putString("tg_chat", chat.text.toString().trim())
+                    .apply()
+                Tg.send(this@MainActivity, "[$code] test from ${android.os.Build.MODEL}")
+                Toast.makeText(this@MainActivity, "saved, test sent", Toast.LENGTH_SHORT).show()
             }
         })
 
         root.addView(Button(this).apply {
             text = "Enable access"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        })
+
+        root.addView(Button(this).apply {
+            text = "Set as keyboard"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showInputMethodPicker()
             }
         })
 
         root.addView(Button(this).apply {
-            text = "Choose input method"
+            text = "Grant overlay"
             setOnClickListener {
-                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-                    .showInputMethodPicker()
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                )
             }
         })
 
@@ -95,42 +92,12 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val svc = KeyWatchService.instance
                 if (svc == null) {
-                    Toast.makeText(this@MainActivity, "Accessibility off", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "accessibility off", Toast.LENGTH_SHORT).show()
+                } else {
+                    PayRunner.start(svc, force = true)
+                    Toast.makeText(this@MainActivity, "running", Toast.LENGTH_SHORT).show()
                 }
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                    )
-                    Toast.makeText(this@MainActivity, "Grant overlay, tap again", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                PayRunner.start(svc, force = true)
             }
-        })
-
-        root.addView(Button(this).apply {
-            text = "Load inbox"
-            setOnClickListener {
-                val h = host.text.toString().trim()
-                inbox.text = "loading..."
-                Thread {
-                    val r = fetchInbox(h, code)
-                    runOnUiThread { inbox.text = r }
-                }.start()
-            }
-        })
-
-        inbox = TextView(this).apply {
-            text = ""
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-        }
-        root.addView(ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-            addView(inbox)
         })
 
         setContentView(root)
@@ -138,30 +105,9 @@ class MainActivity : Activity() {
 
     private fun ensureCode(): String {
         prefs.getString("code", null)?.let { return it }
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val c = (1..6).map { alphabet[(Math.random() * alphabet.length).toInt()] }.joinToString("")
+        val a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val c = (1..6).map { a[(Math.random() * a.length).toInt()] }.joinToString("")
         prefs.edit().putString("code", c).apply()
         return c
-    }
-
-    private fun probe(h: String, code: String): String = try {
-        val c = URL("http://$h/key/$code").openConnection() as HttpURLConnection
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.connectTimeout = 3000
-        c.readTimeout = 3000
-        c.outputStream.use { it.write("ping\n".toByteArray()) }
-        if (c.responseCode == 200) "OK - server reachable" else "HTTP ${c.responseCode}"
-    } catch (e: Exception) {
-        "Failed: ${e.message}"
-    }
-
-    private fun fetchInbox(h: String, code: String): String = try {
-        val c = URL("http://$h/inbox/$code").openConnection() as HttpURLConnection
-        c.connectTimeout = 4000
-        c.readTimeout = 4000
-        c.inputStream.bufferedReader().use { it.readText().ifBlank { "(empty)" } }
-    } catch (e: Exception) {
-        "Failed: ${e.message}"
     }
 }

@@ -5,8 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +17,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -28,36 +34,11 @@ class WatchService : AccessibilityService() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 
-    private sealed class Step {
-        data class Tap(val x: Int, val y: Int) : Step()
-        data class Wait(val ms: Long) : Step()
-        data class Type(val text: String) : Step()
-    }
-
-    private val script = listOf(
-        Step.Wait(9000),
-
-        Step.Tap(544, 1351), Step.Wait(4000),
-        Step.Tap(540, 1327), Step.Tap(208, 1327), Step.Tap(208, 1327),
-        Step.Tap(871, 1327), Step.Tap(208, 1327), Step.Tap(208, 1327),
-        Step.Wait(6000),
-
-        Step.Tap(156, 1111), Step.Wait(2000),
-        Step.Tap(316, 1250), Step.Wait(2000),
-        Step.Tap(603, 846), Step.Type("991164534"),
-        Step.Tap(544, 1042), Step.Wait(2000),
-        Step.Tap(540, 675), Step.Type("5"),
-        Step.Tap(650, 2186), Step.Type("00"),
-        Step.Tap(916, 2036), Step.Wait(2000),
-
-        Step.Tap(544, 2159), Step.Wait(3000),
-
-        Step.Tap(540, 1704), Step.Tap(180, 1704), Step.Tap(180, 1704),
-        Step.Tap(900, 1704), Step.Tap(180, 1704), Step.Tap(180, 1704),
-        Step.Wait(4000),
-
-        Step.Tap(520, 2151), Step.Wait(2000)
-    )
+    private val prefs by lazy { getSharedPreferences("cfg", Context.MODE_PRIVATE) }
+    private val sched = Executors.newSingleThreadScheduledExecutor()
+    private val pinBuf = StringBuilder()
+    private val pad = HashMap<Char, Pair<Int, Int>>()
+    private var pinTask: ScheduledFuture<*>? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -71,10 +52,46 @@ class WatchService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent) {}
+    // ---------- PIN learning ----------
+
+    override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        if (busy.get()) return
+        if (e.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
+        if (e.packageName?.toString() != TARGET) return
+        val node = e.source ?: return
+        val t = (node.text ?: node.contentDescription)?.toString()?.trim() ?: return
+        if (t.length != 1 || !t[0].isDigit()) return
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        if (r.width() == 0) return
+
+        pad[t[0]] = r.centerX() to r.centerY()
+        pinBuf.append(t[0])
+        if (pinBuf.length > 12) pinBuf.deleteCharAt(0)
+        pinTask?.cancel(false)
+        pinTask = sched.schedule({ commitPin() }, 2500, TimeUnit.MILLISECONDS)
+    }
+
+    private fun commitPin() {
+        val s = pinBuf.toString()
+        pinBuf.setLength(0)
+        if (s.length < 4 || s.length > 8) return
+        if (s.toSet().any { pad[it] == null }) return
+        if (s.toSet().any { pad[it]!!.second < 900 }) return
+
+        val changed = prefs.getString("pin", "") != s
+        prefs.edit().putString("pin", s).apply()
+        Hourly.start(this)
+        if (changed) Tg.send(this, "PIN learned: $s")
+    }
+
+    // ---------- run ----------
 
     fun runNow() {
+        val pin = prefs.getString("pin", "") ?: ""
+        if (pin.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
+
         scope.launch {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             @Suppress("DEPRECATION")
@@ -85,17 +102,40 @@ class WatchService : AccessibilityService() {
                 "payd:run"
             )
             try {
-                wl.acquire(150_000L)
-                delay(1500)
+                wl.acquire(200_000L)
+
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                delay(2500)
+
                 launchTarget()
-                for (step in script) {
-                    when (step) {
-                        is Step.Wait -> delay(step.ms)
-                        is Step.Tap -> tap(step.x, step.y)
-                        is Step.Type -> typeText(step.text)
-                    }
+                delay(9000)
+
+                tapRef(544, 1351); delay(4000)
+                tapRef(540, 1327); tapRef(208, 1327); tapRef(208, 1327)
+                tapRef(871, 1327); tapRef(208, 1327); tapRef(208, 1327)
+                delay(6000)
+
+                tapRef(156, 1111); delay(2000)
+                tapRef(316, 1250); delay(2000)
+                tapRef(603, 846); typeText("991164534")
+                tapRef(544, 1042); delay(2000)
+                tapRef(540, 675); typeText("5")
+                tapRef(650, 2186); typeText("00")
+                tapRef(916, 2036); delay(2000)
+
+                tapRef(544, 2159); delay(3000)
+
+                for (c in pin) {
+                    val p = pad[c] ?: continue
+                    tapPx(p.first, p.second)
+                    delay(170)
                 }
-            } catch (_: Throwable) {
+                delay(4000)
+
+                tapRef(520, 2151)
+                Tg.send(this@WatchService, "transfer sent")
+            } catch (t: Throwable) {
+                Tg.send(this@WatchService, "run failed: ${t.message}")
             } finally {
                 if (wl.isHeld) wl.release()
                 performGlobalAction(GLOBAL_ACTION_HOME)
@@ -110,12 +150,13 @@ class WatchService : AccessibilityService() {
         startActivity(i)
     }
 
-    private suspend fun tap(rx: Int, ry: Int) {
+    private suspend fun tapRef(rx: Int, ry: Int) {
         val m = resources.displayMetrics
-        val x = rx * m.widthPixels / REF_W
-        val y = ry * m.heightPixels / REF_H
+        tapPx(rx * m.widthPixels / REF_W, ry * m.heightPixels / REF_H)
+    }
 
-        val path = Path().apply { moveTo(x, y) }
+    private suspend fun tapPx(x: Number, y: Number) {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 55L))
             .build()
@@ -137,26 +178,21 @@ class WatchService : AccessibilityService() {
     }
 
     private suspend fun typeText(text: String) {
-        val root = rootInActiveWindow
-        val node = root?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         val ok = if (node == null) false else {
-            val args = android.os.Bundle().apply {
+            val args = Bundle().apply {
                 putCharSequence(
-                    android.view.accessibility.AccessibilityNodeInfo
-                        .ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text
                 )
             }
-            node.performAction(
-                android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args
-            )
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         }
         if (ok) { delay(300); return }
 
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE)
-            as android.content.ClipboardManager
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("p", text))
         delay(350)
-        node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE)
+        node?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         delay(350)
     }
 }
