@@ -1,31 +1,27 @@
-
-name: Build Payd APK
+name: build
 
 on:
   push:
   workflow_dispatch:
 
 jobs:
-  payd:
+  apk:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
-
-      - name: Build Payd App
-        run: gradle :payd:assembleDebug
-
-      - name: Upload Payd APK
+      - name: Build
+        run: gradle assembleDebug
+      - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: payd-apk
-          path: payd/build/outputs/apk/debug/*.apk
+          name: apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            payd/build/outputs/apk/debug/*.apk
