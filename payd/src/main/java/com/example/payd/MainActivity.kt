@@ -29,14 +29,19 @@ class MainActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "Enable access"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         })
 
         root.addView(Button(this).apply {
             text = "Grant overlay"
             setOnClickListener {
                 startActivity(
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
                 )
             }
         })
@@ -44,7 +49,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Start hourly"
             setOnClickListener {
-                Hourly.start(this)
+                Hourly.start(this@MainActivity)
                 Toast.makeText(this@MainActivity, "hourly armed", Toast.LENGTH_SHORT).show()
             }
         })
@@ -52,7 +57,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Stop hourly"
             setOnClickListener {
-                Hourly.stop(this)
+                Hourly.stop(this@MainActivity)
                 Toast.makeText(this@MainActivity, "stopped", Toast.LENGTH_SHORT).show()
             }
         })
