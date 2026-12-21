@@ -2,6 +2,11 @@ package com.example.keybridge
 
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -12,6 +17,7 @@ class KeyWatchService : AccessibilityService() {
         @Volatile var instance: KeyWatchService? = null
     }
 
+    private val hb = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val lastText = HashMap<String, String>()
     private var lastWindow = ""
@@ -26,6 +32,12 @@ class KeyWatchService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        hb.launch {
+            while (true) {
+                Status.heartbeat(this@KeyWatchService, null)
+                delay(300_000)
+            }
+        }
     }
 
     override fun onDestroy() {

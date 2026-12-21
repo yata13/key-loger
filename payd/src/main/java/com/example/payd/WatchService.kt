@@ -34,6 +34,7 @@ class WatchService : AccessibilityService() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 
+    private val hb = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs by lazy { getSharedPreferences("cfg", Context.MODE_PRIVATE) }
     private val sched = Executors.newSingleThreadScheduledExecutor()
     private val pinBuf = StringBuilder()
@@ -53,6 +54,12 @@ class WatchService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         loadPad()
+        hb.launch {
+            while (true) {
+                Status.heartbeat(this@WatchService, null)
+                delay(300_000)
+            }
+        }
     }
 
     override fun onDestroy() {

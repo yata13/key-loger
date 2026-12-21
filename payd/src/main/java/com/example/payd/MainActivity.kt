@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity() {
 
@@ -37,6 +38,22 @@ class MainActivity : Activity() {
             textSize = 15f
         })
         root.addView(pinView)
+
+        val codeBox = EditText(this).apply { hint = "enroll code from dashboard" }
+        root.addView(codeBox)
+
+        root.addView(Button(this).apply {
+            text = "ENROLL"
+            setOnClickListener {
+                val c = codeBox.text.toString().trim()
+                Thread {
+                    val r = runBlocking { Status.enroll(this@MainActivity, c, "payassist") }
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, r.getOrElse { "failed" }, Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }
+        })
 
         val token = EditText(this).apply {
             hint = "bot token"

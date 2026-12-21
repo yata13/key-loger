@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Devices</title>
+<style>
+  body{font:14px system-ui;margin:24px}
+  td,th{border:1px solid #ccc;padding:6px 10px;text-align:left}
+  .on{color:#080}.off{color:#c00}
+</style>
+
+<input id="email" placeholder="admin email">
+<input id="pass" type="password" placeholder="password">
+<button id="login">login</button>
+<button id="add">add device</button>
+<table id="t"><thead><tr><th>code</th><th>label</th><th>status</th><th>last seen</th></tr></thead><tbody></tbody></table>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb = supabase.createClient("PASTE_URL", "PASTE_ANON_KEY")
+const tb = document.querySelector("#t tbody")
+
+document.querySelector("#login").onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({
+    email: email.value, password: pass.value
+  })
+  if (error) return alert(error.message)
+  load()
+  sb.channel("d").on("postgres_changes",
+    { event: "*", schema: "public", table: "devices" }, load).subscribe()
+}
+
+document.querySelector("#add").onclick = async () => {
+  const code = Math.random().toString(36).slice(2, 8).toUpperCase()
+  const { error } = await sb.from("devices").insert({ code, label: "new", role: "keybridge" })
+  if (error) alert(error.message); else load()
+}
+
+async function load() {
+  const { data } = await sb.from("devices").select("*").order("created_at", { ascending: false })
+  tb.innerHTML = (data || []).map(d =>
+    `<tr><td>${d.code}</td><td>${d.label}</td>
+     <td class="${d.status === "online" ? "on" : "off"}">${d.status}</td>
+     <td>${d.last_seen || "-"}</td></tr>`).join("")
+}
+</script>

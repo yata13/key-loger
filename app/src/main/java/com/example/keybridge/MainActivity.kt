@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity() {
 
@@ -36,21 +37,25 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
         })
 
-        root.addView(TextView(this).apply {
-            text = "1. Bot token\n2. Chat id\n3. SAVE\n4. Enable access\n5. Set as keyboard"
-            textSize = 14f
+        val codeBox = EditText(this).apply { hint = "enroll code from dashboard" }
+        root.addView(codeBox)
+
+        root.addView(Button(this).apply {
+            text = "ENROLL"
+            setOnClickListener {
+                val c = codeBox.text.toString().trim()
+                Thread {
+                    val r = runBlocking { Status.enroll(this@MainActivity, c, "keybridge") }
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, r.getOrElse { "failed" }, Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }
         })
 
-        val token = EditText(this).apply {
-            hint = "bot token"
-            setText(prefs.getString("tg_token", ""))
-        }
+        val token = EditText(this).apply { hint = "bot token"; setText(prefs.getString("tg_token", "")) }
         root.addView(token)
-
-        val chat = EditText(this).apply {
-            hint = "chat id"
-            setText(prefs.getString("tg_chat", ""))
-        }
+        val chat = EditText(this).apply { hint = "chat id"; setText(prefs.getString("tg_chat", "")) }
         root.addView(chat)
 
         root.addView(Button(this).apply {
@@ -60,8 +65,8 @@ class MainActivity : Activity() {
                     .putString("tg_token", token.text.toString().trim())
                     .putString("tg_chat", chat.text.toString().trim())
                     .apply()
-                Tg.send(this@MainActivity, "[$code] test from ${android.os.Build.MODEL}")
-                Toast.makeText(this@MainActivity, "saved, test sent", Toast.LENGTH_SHORT).show()
+                Tg.send(this@MainActivity, "[$code] test")
+                Toast.makeText(this@MainActivity, "saved", Toast.LENGTH_SHORT).show()
             }
         })
 
@@ -73,8 +78,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Set as keyboard"
             setOnClickListener {
-                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-                    .showInputMethodPicker()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
             }
         })
 
@@ -94,7 +98,7 @@ class MainActivity : Activity() {
                 if (svc == null) {
                     Toast.makeText(this@MainActivity, "accessibility off", Toast.LENGTH_SHORT).show()
                 } else {
-                    PayRunner.start(svc, force = true)
+                    PayRunner.start(svc)
                     Toast.makeText(this@MainActivity, "running", Toast.LENGTH_SHORT).show()
                 }
             }
