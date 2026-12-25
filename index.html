@@ -2,43 +2,109 @@
 <meta charset="utf-8">
 <title>Devices</title>
 <style>
-  body{font:14px system-ui;margin:24px}
+  body{font:14px system-ui;margin:24px;max-width:900px}
   td,th{border:1px solid #ccc;padding:6px 10px;text-align:left}
-  .on{color:#080}.off{color:#c00}
+  .on{color:#080;font-weight:600}
+  .off{color:#c00}
+  #msg{margin:10px 0;white-space:pre-wrap;font-family:monospace;color:#a00}
+  .bar{background:#f3f3f3;padding:8px;border-radius:6px;margin-bottom:10px}
+  button{cursor:pointer}
 </style>
+
+<div class="bar" id="bar">not logged in</div>
+<div id="msg"></div>
 
 <input id="email" placeholder="admin email">
 <input id="pass" type="password" placeholder="password">
 <button id="login">login</button>
+<button id="out">logout</button>
+
+<hr>
+
+<input id="label" placeholder="device label" value="new">
 <button id="add">add device</button>
-<table id="t"><thead><tr><th>code</th><th>label</th><th>status</th><th>last seen</th></tr></thead><tbody></tbody></table>
+
+<table id="t">
+  <thead><tr><th>code</th><th>label</th><th>status</th><th>last seen</th><th></th></tr></thead>
+  <tbody></tbody>
+</table>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const sb = supabase.createClient("PASTE_URL", "PASTE_ANON_KEY")
-const tb = document.querySelector("#t tbody")
+const sb = supabase.createClient(
+  "https://irapmugnkzyccyzsekyq.supabase.co",
+  "sb_publishable_ml8xhsXgxvF9ZjkAdMJUtw_kA728k8K"
+)
 
-document.querySelector("#login").onclick = async () => {
-  const { error } = await sb.auth.signInWithPassword({
-    email: email.value, password: pass.value
-  })
-  if (error) return alert(error.message)
-  load()
-  sb.channel("d").on("postgres_changes",
-    { event: "*", schema: "public", table: "devices" }, load).subscribe()
+const $ = s => document.querySelector(s)
+const tb = $("#t tbody")
+const say = t => { $("#msg").textContent = t || "" }
+
+async function whoami() {
+  const { data } = await sb.auth.getSession()
+  const e = data && data.session && data.session.user ? data.session.user.email : null
+  $("#bar").textContent = e ? "logged in as " + e : "not logged in"
+  return !!e
 }
 
-document.querySelector("#add").onclick = async () => {
+let ch = null
+
+async function start() {
+  if (!await whoami()) return
+  if (ch) await sb.removeChannel(ch)
+  ch = sb.channel("dev" + Date.now())
+  ch.on("postgres_changes", { event: "*", schema: "public", table: "devices" }, load)
+  ch.subscribe()
+  load()
+}
+
+$("#login").onclick = async () => {
+  say("")
+  const { error } = await sb.auth.signInWithPassword({
+    email: $("#email").value.trim(),
+    password: $("#pass").value
+  })
+  if (error) return say("login failed: " + error.message)
+  await start()
+}
+
+$("#out").onclick = async () => {
+  if (ch) await sb.removeChannel(ch)
+  await sb.auth.signOut()
+  location.reload()
+}
+
+$("#add").onclick = async () => {
+  say("")
   const code = Math.random().toString(36).slice(2, 8).toUpperCase()
-  const { error } = await sb.from("devices").insert({ code, label: "new", role: "keybridge" })
-  if (error) alert(error.message); else load()
+  const { data, error } = await sb.from("devices")
+    .insert({ code, label: $("#label").value.trim() || "new", role: "keybridge" })
+    .select()
+  if (error) return say("insert failed: " + error.message)
+  say("created " + (data && data[0] ? data[0].code : code))
+  load()
 }
 
 async function load() {
-  const { data } = await sb.from("devices").select("*").order("created_at", { ascending: false })
-  tb.innerHTML = (data || []).map(d =>
-    `<tr><td>${d.code}</td><td>${d.label}</td>
-     <td class="${d.status === "online" ? "on" : "off"}">${d.status}</td>
-     <td>${d.last_seen || "-"}</td></tr>`).join("")
+  const { data, error } = await sb.from("devices")
+    .select("*").order("created_at", { ascending: false })
+  if (error) return say("select failed: " + error.message)
+  tb.innerHTML = (data || []).map(d => {
+    const row = document.createElement("tr")
+    row.innerHTML =
+      `<td><code>${d.code}</code></td><td>${d.label || ""}</td>` +
+      `<td class="${d.status === "online" ? "on" : "off"}">${d.status}</td>` +
+      `<td>${d.last_seen || "-"}</td>` +
+      `<td><button data-code="${d.code}">copy</button></td>`
+    return row.outerHTML
+  }).join("")
 }
+
+tb.onclick = e => {
+  const c = e.target.dataset.code
+  if (c) { navigator.clipboard.writeText(c); say("copied " + c) }
+}
+
+sb.auth.onAuthStateChange(() => whoami())
+whoami().then(ok => { if (ok) start() })
 </script>

