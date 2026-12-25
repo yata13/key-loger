@@ -16,10 +16,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
-/**
- * Opens Telebirr wherever it lives: intent -> drawer search -> drawer paging + scrolling.
- * Coordinates are screen fractions so any resolution works.
- */
 object Launcher {
 
     const val TARGET = "cn.tydic.ethiopay"
